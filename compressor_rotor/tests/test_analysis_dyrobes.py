@@ -34,12 +34,13 @@ def test_analysis_summary_fields(co2):
     ):
         assert key in d
     assert res.rated_rpm == pytest.approx(27400.0)
-    # criticals are found and free of spurious far-field artifacts
+    # criticals are found; the first is a real in-range mode, not an artifact
     assert len(res.criticals) >= 1
-    assert all(c.rpm <= 5.0 * res.max_rpm for c in res.criticals)
-    # the small, well-damped single-stage rotor is stable
+    assert res.first_critical_rpm < res.max_rpm
+    # the small, well-damped single-stage rotor is stable and well separated
     assert res.stable is True
     assert res.min_log_dec > 0
+    assert res.separation_ok is True
 
 
 def test_analysis_is_deterministic(argon):

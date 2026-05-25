@@ -20,6 +20,17 @@ from .spec import RotorLayout, StructuralConfig, build_layout
 from .builder import rotor_from_layout
 
 
+def _mode_ladder(n_modes: int) -> list:
+    """Descending candidate mode counts for the critical-speed retry."""
+    ladder = [n_modes, 6, 4, 2]
+    seen, out = set(), []
+    for n in ladder:
+        if n >= 2 and n not in seen:
+            seen.add(n)
+            out.append(n)
+    return out
+
+
 def _rpm(omega: float) -> float:
     return omega * 30.0 / math.pi
 
@@ -47,6 +58,7 @@ class RotorAnalysis:
     criticals: List[CriticalSpeed] = field(default_factory=list)
     first_critical_rpm: float = math.nan
     subcritical: bool = True  # rated below first critical?
+    rigid_in_range: bool = False  # no critical near/below the operating range
     nearest_margin_pct: float = math.nan  # min separation to a critical, %
     min_log_dec: float = math.nan  # at rated speed
     unbalance_peak_rpm: float = math.nan
@@ -65,6 +77,7 @@ class RotorAnalysis:
             "total_mass_kg": self.total_mass,
             "first_critical_rpm": self.first_critical_rpm,
             "operates_below_first_critical": self.subcritical,
+            "rigid_in_operating_range": self.rigid_in_range,
             "nearest_separation_margin_pct": self.nearest_margin_pct,
             "min_log_dec_at_rated": self.min_log_dec,
             "stable": self.stable,
@@ -85,7 +98,7 @@ def analyze_rotor(
     n_modes: int = 8,
     sep_margin_pct: float = 20.0,
     min_log_dec: float = 0.1,
-    spurious_factor: float = 5.0,
+    spurious_factor: float = 50.0,
 ) -> tuple[RotorAnalysis, "rs.Rotor", RotorLayout]:
     """Run the rotordynamic screening; return (analysis, rotor, layout)."""
     layout = build_layout(design, config)
@@ -105,9 +118,21 @@ def analyze_rotor(
     )
 
     # --- damped critical speeds ----------------------------------------
+    # The speed-matched Newton solver can fail to converge when tracking very
+    # high bending modes alongside low rigid-body modes (common for small, stiff
+    # rotors).  Retry with progressively fewer modes so the low, operationally
+    # relevant criticals are still recovered.
     with np.errstate(all="ignore"):
-        try:
-            cs = rotor.run_critical_speed(num_modes=n_modes)
+        cs = None
+        for nm in _mode_ladder(n_modes):
+            try:
+                trial = rotor.run_critical_speed(num_modes=nm)
+                if np.atleast_1d(trial.wn()).size:
+                    cs = trial
+                    break
+            except Exception:
+                continue
+        if cs is not None:
             wn = np.atleast_1d(cs.wn())
             ld = np.atleast_1d(cs.log_dec)
             whirl = getattr(cs, "whirl_direction", None)
@@ -121,36 +146,49 @@ def analyze_rotor(
                         whirl=str(whirl[i]) if whirl is not None and i < len(whirl) else "",
                     )
                 )
-            # Drop numerical artifacts far above the operating range.
-            if res.max_rpm > 0:
-                ceiling = spurious_factor * res.max_rpm
-                res.criticals = [c for c in res.criticals if c.rpm <= ceiling]
             res.criticals.sort(key=lambda c: c.rpm)
-        except Exception:
-            pass
+            # Discard only wildly out-of-range numerical artifacts, but never
+            # empty the list -- a genuinely high first critical must survive so
+            # a stiff (rigid-in-range) rotor is recognised rather than dropped.
+            if res.max_rpm > 0 and res.criticals:
+                ceiling = spurious_factor * res.max_rpm
+                kept = [c for c in res.criticals if c.rpm <= ceiling]
+                res.criticals = kept if kept else res.criticals[:1]
 
+    # --- separation margins and lateral stability ----------------------
+    # The critical-speed solver returns lateral (forward/backward whirl) modes,
+    # so their log-decrements are the right stability measure (using all 6-DOF
+    # modal results would let undamped axial/torsional modes spuriously read as
+    # unstable).  Verdicts are based on criticals within the operating range;
+    # if every critical sits well above it the rotor is rigid in range -- which
+    # is a pass, not a failure.
+    rated_rpm = layout.rated_speed_rpm
+    relevance_ceiling = 1.5 * res.max_rpm if res.max_rpm > 0 else math.inf
     if res.criticals:
         res.first_critical_rpm = res.criticals[0].rpm
-        res.subcritical = layout.rated_speed_rpm < res.first_critical_rpm
-        if layout.rated_speed_rpm > 0:
-            res.nearest_margin_pct = min(
-                abs(layout.rated_speed_rpm - c.rpm) / c.rpm * 100.0
-                for c in res.criticals
-            )
-
-    # --- lateral stability (log-decrement of the whirl criticals) ------
-    # The critical-speed solver returns lateral (forward/backward whirl) modes,
-    # so their log-decrements are the right stability measure.  Using all 6-DOF
-    # modal results instead would let undamped axial/torsional modes spuriously
-    # drag the minimum to zero.  The traversed criticals (below the maximum
-    # continuous speed) govern; if none are below it, the first critical is used.
-    if res.criticals:
-        traversed = [
-            c for c in res.criticals
-            if (res.max_rpm <= 0 or c.rpm <= res.max_rpm) and math.isfinite(c.log_dec)
-        ]
-        pool = traversed if traversed else [res.criticals[0]]
-        res.min_log_dec = min(c.log_dec for c in pool)
+        res.subcritical = rated_rpm < res.first_critical_rpm
+        relevant = [c for c in res.criticals if c.rpm <= relevance_ceiling]
+        if relevant:
+            if rated_rpm > 0:
+                res.nearest_margin_pct = min(
+                    abs(rated_rpm - c.rpm) / c.rpm * 100.0 for c in relevant
+                )
+            traversed = [
+                c for c in relevant
+                if (res.max_rpm <= 0 or c.rpm <= res.max_rpm)
+                and math.isfinite(c.log_dec)
+            ]
+            pool = traversed if traversed else [relevant[0]]
+            res.min_log_dec = min(c.log_dec for c in pool)
+        else:
+            # Rigid within the operating range: well separated and not exposed
+            # to an in-range whirl instability.
+            res.rigid_in_range = True
+            if rated_rpm > 0:
+                res.nearest_margin_pct = (
+                    res.first_critical_rpm / rated_rpm - 1.0
+                ) * 100.0
+            res.min_log_dec = res.criticals[0].log_dec
 
     # --- synchronous unbalance response --------------------------------
     if rated > 0 and layout.disks:
@@ -162,9 +200,16 @@ def analyze_rotor(
             pass
 
     # --- verdicts -------------------------------------------------------
-    res.stable = (not math.isnan(res.min_log_dec)) and res.min_log_dec >= min_log_dec
-    if not math.isnan(res.nearest_margin_pct):
-        res.separation_ok = res.nearest_margin_pct >= sep_margin_pct
+    if res.rigid_in_range:
+        # No in-range whirl mode to destabilise; separation is large by design.
+        res.stable = True
+        res.separation_ok = True
+    else:
+        res.stable = (
+            not math.isnan(res.min_log_dec)
+        ) and res.min_log_dec >= min_log_dec
+        if not math.isnan(res.nearest_margin_pct):
+            res.separation_ok = res.nearest_margin_pct >= sep_margin_pct
 
     return res, rotor, layout
 
