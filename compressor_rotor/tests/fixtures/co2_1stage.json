@@ -1,0 +1,108 @@
+{
+  "duty": {
+    "fluid": "CO2",
+    "m": 15.8,
+    "speed_rpm": 27400,
+    "p_in": 7600000.0,
+    "t_in": 37,
+    "pr_target": 1.5,
+    "n_stages": 1,
+    "t_in_unit": "C",
+    "intercooling": false,
+    "t_cool": null,
+    "t_cool_unit": "K",
+    "intercooler_dp_frac": 0.0,
+    "intercool_after": null,
+    "knobs": null,
+    "name": ""
+  },
+  "pr_total": 1.4999793965011525,
+  "pr_target": 1.5,
+  "eff_total": 0.9241906581073999,
+  "power_total": 214725.74220668222,
+  "converged": true,
+  "interstage": [
+    {
+      "stage": 1,
+      "p": 7599999.999999999,
+      "t": 310.15,
+      "cooled": false
+    }
+  ],
+  "stages": [
+    {
+      "pr_target": 1.5,
+      "converged": true,
+      "geometry": {
+        "r1": 0.022389242291998224,
+        "r2s": 0.022389242291998224,
+        "r2h": 0.00895569691679929,
+        "beta2": -47.124011333364294,
+        "beta2s": -54.73561031724537,
+        "alpha2": 0.0,
+        "r4": 0.05123343460268962,
+        "b4": 0.004054504095454086,
+        "r5": 0.07685015190403444,
+        "b5": 0.0036490536859086777,
+        "beta4": -45.0,
+        "n_blades": 9,
+        "n_splits": 9,
+        "blade_e": 0.0006148012152322755,
+        "rug_imp": 1e-05,
+        "clearance": 0.00016218016381816346,
+        "backface": 0.00016218016381816346,
+        "rug_ind": 1e-05,
+        "l_ind": 0.10246686920537924,
+        "l_comp": 0.02561671730134481,
+        "blockage": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "performance": {
+        "valid": true,
+        "pr": 1.4999793965011525,
+        "eff": 0.9241906581073999,
+        "power": 214725.74220668222,
+        "tip_speed": 147.00518467959765,
+        "head": 0.5811969089380189,
+        "mach_in": 0.22973418873361123,
+        "mach_out_abs": 0.44474261758118006,
+        "mach_out_rel": 0.3022549760801345,
+        "alpha_out": 66.95422368201518,
+        "p_out": 11399843.413408758,
+        "t_out": 338.9028872190055,
+        "h_out": 417618.7419690092,
+        "s_out": 1669.2280998884855
+      },
+      "knobs": {
+        "flow_coeff": 0.28,
+        "beta4_deg": -45.0,
+        "inlet_mach": 0.6,
+        "hub_tip_ratio": 0.4,
+        "diffuser_ratio": 1.5,
+        "n_blades": 9,
+        "n_splits": 9,
+        "eta_guess": 0.8,
+        "max_tip_speed": 550.0,
+        "optimize_shape": false,
+        "scan_points": 14,
+        "flow_coeff_grid": [
+          0.16,
+          0.22,
+          0.28,
+          0.34
+        ],
+        "beta4_grid": [
+          -25.0,
+          -35.0,
+          -45.0,
+          -55.0
+        ]
+      }
+    }
+  ]
+}
