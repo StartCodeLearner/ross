@@ -51,12 +51,22 @@ class StructuralConfig:
     impeller_fill: float = 0.55
 
     # --- bearings ------------------------------------------------------
+    # "linear": isotropic K/C (size-consistent estimate or override below).
+    # "fluid_film": speed-dependent cylindrical hydrodynamic journal bearing
+    # (ROSS CylindricalBearing) sized from the shaft journal -- captures the
+    # destabilising cross-coupled stiffness that drives oil whirl.
+    bearing_model: str = "linear"
+    # linear-model coefficients ----------------------------------------
     # If ``bearing_stiffness`` is None the principal stiffness is estimated from
     # a target static deflection under the supported weight (size-consistent).
     bearing_stiffness: Optional[float] = None  # N/m, per bearing (kxx=kyy)
     bearing_target_defl: float = 20e-6  # m, used when stiffness auto-estimated
     bearing_damping_ratio: float = 0.1  # used to estimate c from k and mass
     bearing_damping: Optional[float] = None  # N*s/m, overrides the estimate
+    # fluid-film-model parameters ---------------------------------------
+    bearing_LD: float = 0.5  # bearing length / journal diameter
+    bearing_clearance_ratio: float = 0.0015  # radial clearance / journal radius
+    oil_viscosity: float = 0.025  # Pa*s (e.g. ISO VG32 near 50 C)
 
     # --- speed range / balance -----------------------------------------
     max_speed_frac: float = 1.15  # max continuous speed = frac * rated
@@ -95,7 +105,13 @@ class DiskSpec:
 
 @dataclass
 class BearingSpec:
-    """A linear bearing support at a node."""
+    """A bearing support at a node.
+
+    For ``model == "linear"`` the eight coefficients are used directly.  For
+    ``model == "fluid_film"`` the journal parameters drive a speed-dependent
+    :class:`ross.CylindricalBearing`; the stored coefficients then act as a
+    fallback / the values evaluated at the rated speed for DyRoBeS export.
+    """
 
     node: int
     kxx: float
@@ -104,6 +120,19 @@ class BearingSpec:
     cyy: float
     axial: float  # axial position, m
     tag: str = ""
+    model: str = "linear"
+    kxy: float = 0.0
+    kyx: float = 0.0
+    cxy: float = 0.0
+    cyx: float = 0.0
+    # fluid-film journal parameters (model == "fluid_film")
+    journal_diameter: float = 0.0
+    bearing_length: float = 0.0
+    radial_clearance: float = 0.0
+    oil_viscosity: float = 0.0
+    load: float = 0.0
+    speed_min: float = 0.0  # rad/s, low end of the coefficient grid
+    speed_max: float = 0.0  # rad/s, high end of the coefficient grid
 
 
 @dataclass
@@ -262,11 +291,31 @@ def build_layout(
     else:
         c = 2.0 * cfg.bearing_damping_ratio * math.sqrt(k * 0.5 * total_mass)
 
+    # fluid-film journal sizing (shared by both bearings)
+    journal_d = d_s
+    b_len = cfg.bearing_LD * journal_d
+    cr = cfg.bearing_clearance_ratio * (journal_d / 2.0)
+    omega_max = layout.max_speed_rpm * math.pi / 30.0
+
     node_x = layout.node_axial
     for node, tag in ((nde_bearing_node, "NDE"), (de_bearing_node, "DE")):
         layout.bearings.append(
             BearingSpec(
-                node=node, kxx=k, kyy=k, cxx=c, cyy=c, axial=node_x[node], tag=tag
+                node=node,
+                kxx=k,
+                kyy=k,
+                cxx=c,
+                cyy=c,
+                axial=node_x[node],
+                tag=tag,
+                model=cfg.bearing_model,
+                journal_diameter=journal_d,
+                bearing_length=b_len,
+                radial_clearance=cr,
+                oil_viscosity=cfg.oil_viscosity,
+                load=load_per_brg,
+                speed_min=0.1 * omega_max if omega_max > 0 else 0.0,
+                speed_max=1.6 * omega_max if omega_max > 0 else 0.0,
             )
         )
     return layout

@@ -77,14 +77,23 @@ def dyrobes_text(layout: RotorLayout) -> str:
         )
     a("")
 
-    a("! --- Bearings (linear, 8 coefficients at the rated speed) ---")
+    a("! --- Bearings (8 coefficients evaluated at the rated speed) ---")
     a("! Station  Speed[rpm]  Kxx  Kxy  Kyx  Kyy  Cxx  Cxy  Cyx  Cyy")
     a("Bearings")
+    from .builder import bearing_coeffs_at
+
+    rated_omega = rated * 3.141592653589793 / 30.0
     for b in layout.bearings:
+        try:
+            kc = bearing_coeffs_at(b, rated_omega)
+        except Exception:
+            kc = {"kxx": b.kxx, "kyy": b.kyy, "kxy": b.kxy, "kyx": b.kyx,
+                  "cxx": b.cxx, "cyy": b.cyy, "cxy": b.cxy, "cyx": b.cyx}
         a(
             f"  {b.node + 1}  {rated:.4g}  "
-            f"{b.kxx:.6e}  0.0  0.0  {b.kyy:.6e}  "
-            f"{b.cxx:.6e}  0.0  0.0  {b.cyy:.6e}   ! {b.tag}"
+            f"{kc['kxx']:.6e}  {kc['kxy']:.6e}  {kc['kyx']:.6e}  {kc['kyy']:.6e}  "
+            f"{kc['cxx']:.6e}  {kc['cxy']:.6e}  {kc['cyx']:.6e}  {kc['cyy']:.6e}"
+            f"   ! {b.tag} ({b.model})"
         )
     a("")
     return "\n".join(lines)

@@ -91,6 +91,34 @@ def test_export_dyrobes_writes_file(co2, tmp_path):
     assert f"Stations: {lay.n_nodes}" in text
 
 
+def test_fluid_film_bearing_builds_and_couples(co2):
+    from compressor_rotor.spec import StructuralConfig, build_layout
+    from compressor_rotor.builder import build_rotor, bearing_coeffs_at
+
+    cfg = StructuralConfig(bearing_model="fluid_film")
+    lay = build_layout(co2, cfg)
+    assert all(b.model == "fluid_film" for b in lay.bearings)
+    # the rotor assembles with cylindrical journal bearings
+    rotor = build_rotor(co2, cfg)
+    assert len(rotor.bearing_elements) == 2
+    # a fluid-film journal carries non-zero destabilising cross-coupling
+    kc = bearing_coeffs_at(lay.bearings[0], lay.rated_omega)
+    assert kc["kxx"] > 0
+    assert abs(kc["kyx"]) > 0
+
+
+def test_dyrobes_fluid_film_writes_cross_coupling(co2, tmp_path):
+    from compressor_rotor.spec import StructuralConfig
+    from compressor_rotor.dyrobes import export_dyrobes
+
+    path = tmp_path / "ff.dyr"
+    export_dyrobes(co2, str(path), StructuralConfig(bearing_model="fluid_film"))
+    brg_rows = _section_rows(path.read_text(), "Bearings")
+    # columns: station speed Kxx Kxy Kyx Kyy Cxx Cxy Cyx Cyy
+    cols = brg_rows[0].split()
+    assert float(cols[4]) != 0.0  # Kyx cross-coupling present
+
+
 def _section_rows(text, keyword):
     """Return the data rows (non-comment, non-blank) following a section header."""
     rows = []

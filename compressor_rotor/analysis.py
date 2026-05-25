@@ -138,21 +138,19 @@ def analyze_rotor(
                 for c in res.criticals
             )
 
-    # --- stability (damped modal at rated) -----------------------------
-    # Scope the log-decrement check to modes that can be excited within the
-    # operating range (high-frequency modes are not relevant and can carry
-    # numerically noisy damping).
-    with np.errstate(all="ignore"):
-        try:
-            modal = rotor.run_modal(speed=rated if rated > 0 else 0.0)
-            ld = np.asarray(modal.log_dec)
-            wd = np.asarray(modal.wd)
-            band = wd <= 1.5 * max_w if max_w > 0 else np.ones_like(wd, dtype=bool)
-            ld_band = ld[band & np.isfinite(ld)]
-            if ld_band.size:
-                res.min_log_dec = float(np.min(ld_band))
-        except Exception:
-            pass
+    # --- lateral stability (log-decrement of the whirl criticals) ------
+    # The critical-speed solver returns lateral (forward/backward whirl) modes,
+    # so their log-decrements are the right stability measure.  Using all 6-DOF
+    # modal results instead would let undamped axial/torsional modes spuriously
+    # drag the minimum to zero.  The traversed criticals (below the maximum
+    # continuous speed) govern; if none are below it, the first critical is used.
+    if res.criticals:
+        traversed = [
+            c for c in res.criticals
+            if (res.max_rpm <= 0 or c.rpm <= res.max_rpm) and math.isfinite(c.log_dec)
+        ]
+        pool = traversed if traversed else [res.criticals[0]]
+        res.min_log_dec = min(c.log_dec for c in pool)
 
     # --- synchronous unbalance response --------------------------------
     if rated > 0 and layout.disks:

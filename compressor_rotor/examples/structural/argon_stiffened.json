@@ -1,0 +1,6 @@
+{
+  "_comment": "Structural override for case4_argon: stiffen the eye-limited shaft and add bearing damping. Flips the lateral stability verdict from fail to pass (log-dec ~0 -> >1). A higher bending critical still sits near the operating speed, so the separation margin remains flagged -- a genuine design constraint of stringing four large wheels on one shaft at 12000 rpm.",
+  "shaft_diameter": 0.240,
+  "interstage_gap_factor": 0.3,
+  "bearing_damping_ratio": 0.3
+}
